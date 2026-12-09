@@ -267,8 +267,33 @@ def gemini_health_check():
 
 
 # ===== 回覆 =====
+def group_segments(results):
+    """把連續相同情緒的秒數合併成區間。"""
+    segs = []
+    for r in results:
+        if segs and segs[-1]["emotion"] == r["emotion"] and r["second"] == segs[-1]["end"] + 1:
+            segs[-1]["end"] = r["second"]
+        else:
+            segs.append({
+                "start": r["second"],
+                "end": r["second"],
+                "emotion": r["emotion"],
+                "reason": r["reason"],
+            })
+    return segs
+
+
+def fmt_range(seg):
+    if seg["start"] == seg["end"]:
+        return f"第 {seg['start']} 秒"
+    return f"第 {seg['start']}～{seg['end']} 秒"
+
+
 def build_reply(results, elapsed, source, duration):
-    lines = [f"第 {r['second']} 秒:{r['emotion']}({r['reason']})" for r in results]
+    segs = group_segments(results)
+    lines = ["🎬 情緒區間:"]
+    for s in segs:
+        lines.append(f"{fmt_range(s)}:{s['emotion']}({s['reason']})")
 
     counts = {}
     for r in results:
@@ -277,12 +302,13 @@ def build_reply(results, elapsed, source, duration):
 
     lines.append("")
     lines.append(f"📊 統計:{summary}")
+    lines.append(f"🔄 情緒變化 {len(segs) - 1} 次")
 
     alerts = []
     for emo in ALERT_EMOTIONS:
-        secs = [str(r["second"]) for r in results if r["emotion"] == emo]
-        if secs:
-            alerts.append(f"・{emo}:第 {'、'.join(secs)} 秒")
+        ranges = [fmt_range(s) for s in segs if s["emotion"] == emo]
+        if ranges:
+            alerts.append(f"・{emo}:{'、'.join(ranges)}")
     if alerts:
         lines.append("⚠️ 需要留意的時間點:")
         lines.extend(alerts)
